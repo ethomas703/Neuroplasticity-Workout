@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Neuro Workout Caller (TTS + Beeps + Music + Next-Up GIF)</title>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; margin-top: 30px; }
+    #exerciseName { font-size: 2.2rem; margin: 10px 0; font-weight: bold; }
+    #status { font-size: 1.4rem; margin: 10px 0; }
+    #cue { font-size: 3rem; margin: 18px 0; font-weight: bold; }
+    #timer { font-size: 1.5rem; margin: 10px 0; }
+
+    button { font-size: 1rem; padding: 10px 20px; margin: 5px; cursor: pointer; }
+
+    #controls { margin-top: 12px; }
+
+    #gifBox {
+      margin: 20px auto 0;
+      width: min(560px, 92vw);
+      border-radius: 12px;
+      border: 1px solid #ddd;
+      padding: 12px;
+    }
+    #gifTitle {
+      font-weight: bold;
+      margin-bottom: 8px;
+      font-size: 1.1rem;
+    }
+    #demoGif {
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+      display: none;
+    }
+    #gifFallback {
+      font-size: 0.95rem;
+      color: #666;
+      display: none;
+    }
+
+    #sliderWrap { margin-top: 14px; }
+    input[type="range"] { width: min(420px, 90vw); }
+  </style>
+</head>
+<body>
+  <h1>Neuroplasticity Workout Caller</h1>
+
+  <div id="exerciseName">Press Start Workout</div>
+  <div id="status">Ready</div>
+  <div id="timer"></div>
+  <div id="cue">---</div>
+
+  <div id="controls">
+    <button id="startBtn">Start Workout</button>
+    <button id="pauseBtn" disabled>Pause</button>
+    <button id="stopBtn" disabled>Stop / Reset</button>
+  </div>
+
+  <div id="sliderWrap">
+    <label for="musicVolume"><b>Music Volume</b></label><br />
+    <input type="range" id="musicVolume" min="0" max="100" value="90" />
+  </div>
+
+  <div id="gifBox">
+    <div id="gifTitle">Exercise Demo</div>
+    <img id="demoGif" alt="Exercise demo GIF" />
+    <div id="gifFallback">No GIF provided for this exercise.</div>
+  </div>
+
+  <script>
+    // =========================
+    // SETTINGS
+    // =========================
+    const countdownSeconds = 5;
+    const shortRestSeconds = 15;
+
+    // =========================
+    // GIFS (put in same folder as HTML)
+    // =========================
+    const EXERCISE_GIFS = {
+      "Pushups": "pushups.gif",
+      "Shoulder Taps": "shoulder_taps.gif",
+      "Commandos": "commandos.gif",
+      "Mountain Climbers": "mountain_climbers.gif",
+      "Squats": "squats.gif",
+      "Alternating Curtsy Lunges": "curtsy_lunges.gif",
+      "Calf Hops": "calf_hops.gif",
+      "Alternating Lateral Lunges": "lateral_lunges.gif",
+      "High Knees": "high_knees.gif",
+      "Crunches": "crunches.gif",
+      "Side (Oblique) Crunches - Right": "side_crunches.gif",
+      "Side (Oblique) Crunches - Left": "side_crunches.gif",
+      "Leg Raises (Straight Leg)": "leg_raises.gif",
+      "Lemon Squeezers": "lemon_squeezers.gif",
+      "V-Sit Cross Punch": "v_sit_cross_punch.gif"
+    };
+
+    const gifTitleEl = document.getElementById("gifTitle");
+    const demoGifEl = document.getElementById("demoGif");
+    const gifFallbackEl = document.getElementById("gifFallback");
+
+    function setGifForExercise(exerciseName, titlePrefix = "Demo") {
+      const gifFile = EXERCISE_GIFS[exerciseName];
+      gifTitleEl.textContent = `${titlePrefix}: ${exerciseName}`;
+
+      if (!gifFile) {
+        demoGifEl.style.display = "none";
+        gifFallbackEl.style.display = "block";
+        gifFallbackEl.textContent = "No GIF provided for this exercise.";
+        return;
+      }
+
+      demoGifEl.src = gifFile + "?v=" + Date.now();
+      demoGifEl.style.display = "block";
+      gifFallbackEl.style.display = "none";
+    }
+
+    function setGifBlank(titleText = "Exercise Demo") {
+      gifTitleEl.textContent = titleText;
+      demoGifEl.style.display = "none";
+      gifFallbackEl.style.display = "none";
+    }
+
+    // =========================
+    // BACKGROUND MUSIC
+    // =========================
+    const MUSIC_FILE = "program_music.mp3";
+    const MUSIC_FADE_MS = 120;
+
+    let baseMusicVolume = 0.9;
+    const DUCK_RATIO = 0.2;
+    let duckCount = 0;
+
+    const music = new Audio(MUSIC_FILE);
+    music.loop = true;
+    music.preload = "auto";
+    music.volume = baseMusicVolume;
+
+    function fadeMusicTo(targetVol, ms = MUSIC_FADE_MS) {
+      targetVol = Math.max(0, Math.min(1, targetVol));
+      const startVol = music.volume;
+      const steps = Math.max(1, Math.floor(ms / 15));
+      let i = 0;
+      const interval = setInterval(() => {
+        i++;
+        const t = i / steps;
+        music.volume = startVol + (targetVol - startVol) * t;
+        if (i >= steps) {
+          music.volume = targetVol;
+          clearInterval(interval);
+        }
+      }, 15);
+    }
+
+    function duckMusic() {
+      duckCount++;
+      if (duckCount === 1) fadeMusicTo(baseMusicVolume * DUCK_RATIO);
+    }
+    function unduckMusic() {
+      duckCount = Math.max(0, duckCount - 1);
+      if (duckCount === 0) fadeMusicTo(baseMusicVolume);
+    }
+
+    async function startMusic() { try { await music.play(); } catch {} }
+    function pauseMusic() { try { music.pause(); } catch {} }
+    function stopMusic() { try { music.pause(); music.currentTime = 0; } catch {} }
+
+    const musicVolumeSlider = document.getElementById("musicVolume");
+    musicVolumeSlider.addEventListener("input", () => {
+      baseMusicVolume = musicVolumeSlider.value / 100;
+      if (duckCount === 0) fadeMusicTo(baseMusicVolume, 50);
+    });
+
+    // =========================
+    // BEEPS
+    // =========================
+    let audioCtx = null;
+    function ensureAudioContext() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+    function playBeep(frequency = 800, durationMs = 120, volume = 0.18) {
+      ensureAudioContext();
+      if (!audioCtx) return;
+
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+
+      osc.type = "sine";
+      osc.frequency.value = frequency;
+
+      const now = audioCtx.currentTime;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(volume, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationMs / 1000);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      osc.start(now);
+      osc.stop(now + durationMs / 1000 + 0.02);
+    }
+    function beepStartExercise() { playBeep(900, 120); }
+    function beepStartRest() {
+      playBeep(600, 120);
+      setTimeout(() => playBeep(600, 120), 220);
+    }
+
+    // =========================
+    // TTS
+    // =========================
+    function speak(text) {
+      if (!("speechSynthesis" in window)) return;
+
+      try { window.speechSynthesis.cancel(); } catch {}
+
+      const msg = new SpeechSynthesisUtterance(text);
+      msg.rate = 1;
+      msg.pitch = 1;
+      msg.volume = 1.0;
+
+      msg.onstart = () => duckMusic();
+      msg.onend = () => unduckMusic();
+      msg.onerror = () => unduckMusic();
+
+      window.speechSynthesis.speak(msg);
+    }
+
+    // =========================
+    // WORKOUT
+    // =========================
+    const workout = [
+      // Circuit 1
+      { name: "Pushups", duration: 30, cueInterval: 7, cues: ["SLOW","FAST","HOLD HALF WAY","NORMAL"] },
+      { name: "Shoulder Taps", duration: 40, cueInterval: 2, cues: ["LEFT SHOULDER","RIGHT SHOULDER"] },
+      { name: "Commandos", duration: 40, cueInterval: 7, cues: ["RIGHT ARM LEADS","LEFT ARM LEADS"] },
+      { name: "Mountain Climbers", duration: 40, cueInterval: 5, cues: ["NORMAL","FAST","CROSS-BODY"] },
+      { name: "Rest - End of Circuit 1", duration: 60, cueInterval: 0, cues: [], isRest: true },
+
+      // Circuit 2
+      { name: "Squats", duration: 40, cueInterval: 7, cues: ["REGULAR SQUATS","SQUAT HOLD","STEP LEFT AND SQUAT","STEP RIGHT AND SQUAT"] },
+      { name: "Alternating Curtsy Lunges", duration: 40, cueInterval: 5, cues: ["RIGHT LEG CURTSY","LEFT LEG CURTSY"] },
+      { name: "Calf Hops", duration: 40, cueInterval: 5, cues: ["BOTH FEET","RIGHT FOOT ONLY","LEFT FOOT ONLY","SIDE TO SIDE","FRONT TO BACK"] },
+      { name: "Alternating Lateral Lunges", duration: 40, cueInterval: 0, cues: [] },
+      { name: "High Knees", duration: 40, cueInterval: 4, cues: ["UP","FREEZE"] },
+      { name: "Rest - End of Circuit 2", duration: 60, cueInterval: 0, cues: [], isRest: true },
+
+      // Circuit 3
+      { name: "Crunches", duration: 40, cueInterval: 6, cues: ["NORMAL CRUNCHES","HOLD AT THE TOP","SLOW ON THE WAY DOWN"] },
+      { name: "Side (Oblique) Crunches - Right", duration: 30, cueInterval: 0, cues: [] },
+      { name: "Side (Oblique) Crunches - Left", duration: 30, cueInterval: 0, cues: [] },
+      { name: "Leg Raises (Straight Leg)", duration: 40, cueInterval: 6, cues: ["STRAIGHT LEG UP","SLOW LOWER"] },
+      { name: "Lemon Squeezers", duration: 40, cueInterval: 6, cues: ["SLOW IN, FAST OUT","FAST IN, SLOW OUT","HOLD THE SQUEEZE"] },
+      { name: "V-Sit Cross Punch", duration: 40, cueInterval: 0, cues: [] },
+      { name: "Rest - End of Circuit 3", duration: 60, cueInterval: 0, cues: [], isRest: true }
+    ];
+
+    // =========================
+    // HELPERS: "Next up" exercise (skips rest blocks)
+    // =========================
+    function getNextNonRestIndex(fromIndex) {
+      for (let i = fromIndex + 1; i < workout.length; i++) {
+        if (!workout[i].isRest) return i;
+      }
+      return -1;
+    }
+
+    function getNextNonRestName(fromIndex) {
+      const idx = getNextNonRestIndex(fromIndex);
+      return idx === -1 ? null : workout[idx].name;
+    }
+
+    // =========================
+    // STATE
+    // =========================
+    let currentIndex = -1;
+    let countdownTimer = null;
+    let phaseTimer = null;
+    let cueTimer = null;
+
+    let remainingCountdown = countdownSeconds;
+    let remainingPhaseSeconds = 0;
+
+    let running = false;
+    let paused = false;
+    let currentPhase = null; // "countdown" | "exercise" | "shortRest" | "longRest"
+
+    // =========================
+    // DOM
+    // =========================
+    const exerciseNameEl = document.getElementById("exerciseName");
+    const statusEl = document.getElementById("status");
+    const cueEl = document.getElementById("cue");
+    const timerEl = document.getElementById("timer");
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const stopBtn = document.getElementById("stopBtn");
+
+    function clearAllTimers() {
+      if (countdownTimer) clearInterval(countdownTimer);
+      if (phaseTimer) clearInterval(phaseTimer);
+      if (cueTimer) clearInterval(cueTimer);
+      countdownTimer = null;
+      phaseTimer = null;
+      cueTimer = null;
+    }
+
+    function formatTime(sec) { return sec + "s"; }
+
+    // =========================
+    // CONTROLS
+    // =========================
+    async function startWorkout() {
+      if (running) return;
+
+      ensureAudioContext();
+      await startMusic();
+
+      running = true;
+      paused = false;
+      currentPhase = null;
+
+      startBtn.disabled = true;
+      pauseBtn.disabled = false;
+      pauseBtn.textContent = "Pause";
+      stopBtn.disabled = false;
+
+      currentIndex = -1;
+      nextBlock();
+    }
+
+    function stopWorkout() {
+      running = false;
+      paused = false;
+      currentPhase = null;
+
+      clearAllTimers();
+      try { window.speechSynthesis.cancel(); } catch {}
+
+      duckCount = 0;
+      fadeMusicTo(baseMusicVolume);
+      stopMusic();
+
+      exerciseNameEl.textContent = "Workout Stopped";
+      statusEl.textContent = "Press Start Workout to begin again";
+      cueEl.textContent = "---";
+      timerEl.textContent = "";
+
+      setGifBlank("Exercise Demo");
+
+      startBtn.disabled = false;
+      pauseBtn.disabled = true;
+      pauseBtn.textContent = "Pause";
+      stopBtn.disabled = true;
+    }
+
+    function pauseOrResume() {
+      if (!running) return;
+
+      if (!paused) {
+        paused = true;
+        clearAllTimers();
+        try { window.speechSynthesis.cancel(); } catch {}
+
+        duckCount = 0;
+        fadeMusicTo(baseMusicVolume);
+        pauseMusic();
+
+        statusEl.textContent = "Paused";
+        pauseBtn.textContent = "Resume";
+      } else {
+        paused = false;
+        pauseBtn.textContent = "Pause";
+        startMusic();
+        resumeCurrentPhase();
+      }
+    }
+
+    // =========================
+    // FLOW
+    // =========================
+    function nextBlock() {
+      if (!running) return;
+
+      clearAllTimers();
+      paused = false;
+      pauseBtn.textContent = "Pause";
+
+      currentIndex++;
+
+      if (currentIndex >= workout.length) {
+        finishWorkout();
+        return;
+      }
+
+      const block = workout[currentIndex];
+
+      if (block.isRest) {
+        startLongRest(block);
+      } else {
+        // During "Next up" countdown, show that exercise GIF
+        setGifForExercise(block.name, "Next up");
+        startCountdown(block);
+      }
+    }
+
+    function startCountdown(block) {
+      currentPhase = "countdown";
+      remainingCountdown = countdownSeconds;
+
+      exerciseNameEl.textContent = `Next up: ${block.name}`;
+      statusEl.textContent = "Get Ready";
+      cueEl.textContent = "Get Ready";
+      timerEl.textContent = "Starting in " + formatTime(remainingCountdown);
+
+      speak(`Next exercise: ${block.name}. Starting in ${countdownSeconds} seconds.`);
+
+      countdownTimer = setInterval(() => {
+        remainingCountdown--;
+        if (remainingCountdown > 0) {
+          timerEl.textContent = "Starting in " + formatTime(remainingCountdown);
+          if (remainingCountdown <= 3) speak(String(remainingCountdown));
+        } else {
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+          startExercise(block);
+        }
+      }, 1000);
+    }
+
+    function startExercise(block) {
+      currentPhase = "exercise";
+      remainingPhaseSeconds = block.duration;
+
+      // During exercise, show the exercise demo GIF
+      setGifForExercise(block.name, "Demo");
+
+      exerciseNameEl.textContent = `Exercise ${currentIndex + 1}/${workout.length}: ${block.name}`;
+      statusEl.textContent = "Go!";
+      cueEl.textContent = "GO!";
+      timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+
+      beepStartExercise();
+      speak(`Go. ${block.name}.`);
+
+      if (block.cueInterval > 0 && block.cues && block.cues.length > 0) {
+        callCue(block);
+        cueTimer = setInterval(() => callCue(block), block.cueInterval * 1000);
+      }
+
+      phaseTimer = setInterval(() => {
+        remainingPhaseSeconds--;
+        if (remainingPhaseSeconds >= 0) timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+        if (remainingPhaseSeconds <= 0) endExerciseAndDecideRest();
+      }, 1000);
+    }
+
+    function endExerciseAndDecideRest() {
+      clearInterval(phaseTimer); phaseTimer = null;
+      clearInterval(cueTimer); cueTimer = null;
+
+      const next = workout[currentIndex + 1];
+
+      // Option 2: if next is 60s rest (or end), go straight to it (no extra 15s)
+      if (next && !next.isRest) {
+        startShortRest();
+      } else {
+        speak("Time. Next.");
+        nextBlock();
+      }
+    }
+
+    function showRestWithNextPreview(restSeconds) {
+      const nextName = getNextNonRestName(currentIndex);
+      if (nextName) {
+        exerciseNameEl.textContent = `Rest (${restSeconds}s)`;
+        statusEl.textContent = `Next up: ${nextName}`;
+        setGifForExercise(nextName, "Next up");
+      } else {
+        exerciseNameEl.textContent = `Rest (${restSeconds}s)`;
+        statusEl.textContent = "Next up: (done)";
+        setGifBlank("Exercise Demo");
+      }
+    }
+
+    function startShortRest() {
+      currentPhase = "shortRest";
+      remainingPhaseSeconds = shortRestSeconds;
+
+      cueEl.textContent = "REST";
+      showRestWithNextPreview(shortRestSeconds);
+      timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+
+      beepStartRest();
+      speak(`Rest for ${shortRestSeconds} seconds.`);
+
+      phaseTimer = setInterval(() => {
+        remainingPhaseSeconds--;
+        if (remainingPhaseSeconds >= 0) timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+        if (remainingPhaseSeconds <= 0) {
+          clearInterval(phaseTimer); phaseTimer = null;
+          speak("Get ready.");
+          nextBlock(); // will show next-up countdown + gif
+        }
+      }, 1000);
+    }
+
+    function startLongRest(block) {
+      currentPhase = "longRest";
+      remainingPhaseSeconds = block.duration;
+
+      cueEl.textContent = "REST";
+      showRestWithNextPreview(block.duration);
+      timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+
+      beepStartRest();
+      speak(`Rest for ${block.duration} seconds.`);
+
+      phaseTimer = setInterval(() => {
+        remainingPhaseSeconds--;
+        if (remainingPhaseSeconds >= 0) timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+        if (remainingPhaseSeconds <= 0) {
+          clearInterval(phaseTimer); phaseTimer = null;
+          speak("Time. Next.");
+          nextBlock();
+        }
+      }, 1000);
+    }
+
+    function callCue(block) {
+      if (!block.cues || block.cues.length === 0) return;
+      const idx = Math.floor(Math.random() * block.cues.length);
+      const cue = block.cues[idx];
+      cueEl.textContent = cue;
+      speak(cue);
+    }
+
+    function resumeCurrentPhase() {
+      const block = workout[currentIndex];
+
+      if (currentPhase === "countdown") {
+        // ensure next-up gif is shown
+        if (block && !block.isRest) setGifForExercise(block.name, "Next up");
+
+        statusEl.textContent = "Get Ready";
+        cueEl.textContent = "Get Ready";
+        timerEl.textContent = "Starting in " + formatTime(remainingCountdown);
+
+        countdownTimer = setInterval(() => {
+          remainingCountdown--;
+          if (remainingCountdown > 0) {
+            timerEl.textContent = "Starting in " + formatTime(remainingCountdown);
+            if (remainingCountdown <= 3) speak(String(remainingCountdown));
+          } else {
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+            startExercise(block);
+          }
+        }, 1000);
+        return;
+      }
+
+      if (currentPhase === "exercise") {
+        if (block && !block.isRest) setGifForExercise(block.name, "Demo");
+
+        statusEl.textContent = "Go!";
+        timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+
+        if (block && !block.isRest && block.cueInterval > 0 && block.cues && block.cues.length > 0) {
+          cueTimer = setInterval(() => callCue(block), block.cueInterval * 1000);
+        }
+
+        phaseTimer = setInterval(() => {
+          remainingPhaseSeconds--;
+          if (remainingPhaseSeconds >= 0) timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+          if (remainingPhaseSeconds <= 0) endExerciseAndDecideRest();
+        }, 1000);
+        return;
+      }
+
+      if (currentPhase === "shortRest") {
+        cueEl.textContent = "REST";
+        showRestWithNextPreview(shortRestSeconds);
+        timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+
+        phaseTimer = setInterval(() => {
+          remainingPhaseSeconds--;
+          if (remainingPhaseSeconds >= 0) timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+          if (remainingPhaseSeconds <= 0) {
+            clearInterval(phaseTimer); phaseTimer = null;
+            speak("Get ready.");
+            nextBlock();
+          }
+        }, 1000);
+        return;
+      }
+
+      if (currentPhase === "longRest") {
+        cueEl.textContent = "REST";
+        showRestWithNextPreview(remainingPhaseSeconds); // close enough
+        timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+
+        phaseTimer = setInterval(() => {
+          remainingPhaseSeconds--;
+          if (remainingPhaseSeconds >= 0) timerEl.textContent = "Time left: " + formatTime(remainingPhaseSeconds);
+          if (remainingPhaseSeconds <= 0) {
+            clearInterval(phaseTimer); phaseTimer = null;
+            speak("Time. Next.");
+            nextBlock();
+          }
+        }, 1000);
+        return;
+      }
+    }
+
+    function finishWorkout() {
+      running = false;
+      paused = false;
+      currentPhase = null;
+
+      clearAllTimers();
+      try { window.speechSynthesis.cancel(); } catch {}
+
+      duckCount = 0;
+      fadeMusicTo(baseMusicVolume);
+      stopMusic();
+
+      exerciseNameEl.textContent = "Workout Complete!";
+      statusEl.textContent = "Nice job.";
+      cueEl.textContent = "🎉";
+      timerEl.textContent = "";
+
+      setGifBlank("Exercise Demo");
+      speak("Workout complete. Nice job.");
+
+      startBtn.disabled = false;
+      pauseBtn.disabled = true;
+      pauseBtn.textContent = "Pause";
+      stopBtn.disabled = true;
+    }
+
+    // =========================
+    // EVENTS
+    // =========================
+    startBtn.addEventListener("click", startWorkout);
+    stopBtn.addEventListener("click", stopWorkout);
+    pauseBtn.addEventListener("click", pauseOrResume);
+
+    // initial
+    setGifBlank("Exercise Demo");
+  </script>
+</body>
+</html>
